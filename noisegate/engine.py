@@ -47,6 +47,57 @@ class _ShellToken(str):
         return token
 
 
+# Classifier memo: the _tokens_* predicates call each other recursively over every
+# pipeline prefix, which is exponential in the number of unquoted pipes. The memoised
+# functions are pure functions of one argument (text + quoting provenance), so caching
+# by that key cannot change a result.
+_MEMO_LIMIT = 4096
+
+
+def _memo_key(value) -> tuple:
+    items = (value,) if isinstance(value, str) else value
+    return (
+        isinstance(value, str),
+        *(
+            (
+                str(t),
+                type(t) is _ShellToken,
+                getattr(t, "was_quoted", False),
+                getattr(t, "redirection_operator_was_quoted", False),
+                getattr(t, "assignment_prefix_was_quoted", False),
+                getattr(t, "numeric_redirection_was_separated", False),
+            )
+            for t in items
+        ),
+    )
+
+
+def _memo_copy(value):
+    # callers may mutate returned lists; tokens/str/tuples are never mutated after creation
+    return [_memo_copy(v) for v in value] if isinstance(value, list) else value
+
+
+def _memoize(func):
+    cache: dict = {}
+
+    def wrapper(arg):
+        key = _memo_key(arg)
+        try:
+            hit = cache[key]
+        except KeyError:
+            if len(cache) >= _MEMO_LIMIT:
+                cache.clear()
+            hit = cache[key] = _memo_copy(func(arg))
+        return _memo_copy(hit)
+
+    wrapper.__name__ = func.__name__
+    wrapper.__qualname__ = func.__qualname__
+    wrapper.__doc__ = func.__doc__
+    wrapper.__wrapped__ = func
+    wrapper.cache = cache
+    return wrapper
+
+
 TRUE_VALUES = {"1", "true", "yes", "on", "enabled"}
 FALSE_VALUES = {"0", "false", "no", "off", "disabled"}
 MIN_HEAD_TAIL_CHARS = 2
@@ -4482,6 +4533,7 @@ def _is_uv_pytest_resolution_failure(command: str, text: str) -> bool:
     )
 
 
+@_memoize
 def _command_substitutions(command: str) -> list[tuple[str, str]]:
     substitutions: list[tuple[str, str]] = []
     quote: str | None = None
@@ -7514,6 +7566,7 @@ def _tokens_have_unsafe_shell_expansion(tokens: list[str]) -> bool:
     return False
 
 
+@_memoize
 def _tokens_start_exact_output_producer(tokens: list[str]) -> bool:
     if _tokens_start_source_search(tokens) or _tokens_start_file_read(tokens):
         return True
@@ -8867,6 +8920,7 @@ def _contains_likely_dominant_file_read_output(text: str) -> bool:
     return len(marker_lines) >= 3
 
 
+@_memoize
 def _tokens_start_source_search(tokens: list[str]) -> bool:
     tokens = _strip_command_wrappers(tokens)
     if tokens and Path(tokens[0]).name in {"bash", "sh", "zsh"}:
@@ -8888,6 +8942,7 @@ def _tokens_start_source_search(tokens: list[str]) -> bool:
     return bool(tokens and Path(tokens[0]).name in SOURCE_SEARCH_COMMANDS)
 
 
+@_memoize
 def _tokens_start_file_read(tokens: list[str]) -> bool:
     tokens = _strip_command_wrappers(tokens)
     if tokens and Path(tokens[0]).name in {"bash", "sh", "zsh"}:
@@ -9062,6 +9117,7 @@ def _looks_like_jq_file_read_tokens(tokens: list[str]) -> bool:
     return len(positional) >= 2
 
 
+@_memoize
 def _tokens_start_compactable_command(tokens: list[str]) -> bool:
     tokens = _strip_command_wrappers(tokens)
     if not tokens:
@@ -9080,6 +9136,7 @@ def _tokens_start_compactable_command(tokens: list[str]) -> bool:
     return bool(python_module is not None and python_module[0] in {"pip", "pytest", "py.test"})
 
 
+@_memoize
 def _tokens_start_find_path_list(tokens: list[str]) -> bool:
     tokens = _strip_command_wrappers(tokens)
     if not tokens or Path(tokens[0]).name != "find":
@@ -9087,6 +9144,7 @@ def _tokens_start_find_path_list(tokens: list[str]) -> bool:
     return "-exec" not in tokens
 
 
+@_memoize
 def _tokens_pipe_to_file_read(tokens: list[str]) -> bool:
     tokens = _strip_command_wrappers(tokens)
     for index, token in enumerate(tokens[:-1]):
@@ -9137,6 +9195,7 @@ def _tokens_start_direct_log_stream(tokens: list[str]) -> bool:
     return index < len(tokens) and tokens[index] == "logs"
 
 
+@_memoize
 def _tokens_pipe_to_source_search(tokens: list[str]) -> bool:
     tokens = _strip_command_wrappers(tokens)
     for index, token in enumerate(tokens[:-1]):
@@ -9254,6 +9313,7 @@ def _xargs_payload_tokens(tokens: list[str]) -> list[str]:
     return []
 
 
+@_memoize
 def _command_intent_variants(command: str) -> tuple[str, ...]:
     if not command:
         return ("",)
@@ -9350,6 +9410,7 @@ def _timeout_child_tokens(tokens: list[str]) -> list[str]:
     return tokens[index + 1 :]
 
 
+@_memoize
 def _strip_command_wrappers(tokens: list[str]) -> list[str]:
     tokens = _strip_assignment_tokens(_strip_grouping_tokens(tokens))
     while tokens:
@@ -9832,6 +9893,7 @@ def _strip_assignment_tokens(
     return tokens[index:]
 
 
+@_memoize
 def _command_token_segments(command: str) -> list[list[str]]:
     segments: list[list[str]] = []
     current: list[str] = []
@@ -9847,6 +9909,7 @@ def _command_token_segments(command: str) -> list[list[str]]:
     return segments
 
 
+@_memoize
 def _command_execution_segments(command: str) -> list[list[str]]:
     segments: list[list[str]] = []
     current: list[str] = []
@@ -9862,6 +9925,7 @@ def _command_execution_segments(command: str) -> list[list[str]]:
     return segments
 
 
+@_memoize
 def _command_segments_after_wrappers(command: str) -> list[list[str]]:
     segments: list[list[str]] = []
     for variant in _command_intent_variants(command):
@@ -10048,7 +10112,8 @@ def _mark_quoted_shell_tokens(command: str) -> tuple[str, str, str]:
             prefix = command[:index]
             suffix = command[index:].lstrip()
             if (
-                re.search(r"(?:^|[\s;&|(){}<>])\d+$", prefix)
+                prefix[-1:].isdigit()
+                and re.search(r"(?:^|[\s;&|(){}<>])\d+$", prefix)
                 and suffix.startswith(("<", ">"))
             ):
                 marked.append(numeric_boundary_marker)
@@ -10056,6 +10121,7 @@ def _mark_quoted_shell_tokens(command: str) -> tuple[str, str, str]:
     return "".join(marked), quote_marker, numeric_boundary_marker
 
 
+@_memoize
 def _shell_tokens(command: str) -> list[str]:
     try:
         marked_command, quote_marker, numeric_boundary_marker = _mark_quoted_shell_tokens(command)
