@@ -4,6 +4,14 @@ All notable changes to Noisegate are documented here. Release notes are generate
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-18
+
+Noisegate 0.3.4 is a focused performance fix for agent-written shell scripts. Classifying a command used to take exponential time in the number of unquoted pipes, so a multi-line script with ten or more piped lines could stall the Hermes hook for tens of seconds. Hermes abandons the hook after its timeout, but the worker thread kept burning CPU and slowed every later tool call. Classification now reuses results for repeated pipeline prefixes; the outcome of every classification stays exactly the same.
+
+### Fixed
+
+- Stop exponential classification time on multi-pipe and multi-line scripts by memoizing the pure command-classifier predicates with a bounded cache, and skip a quadratic numeric-redirection scan. Ten pipes now classify in about 0.1 s instead of more than 30 s.
+
 ## [0.3.3] - 2026-09-17
 
 Noisegate 0.3.3 closes two small but important real-world gaps. `install-hermes` now recognizes a valid distlib polyglot launcher when its virtualenv is reached through a symlink, while still rejecting different-venv and malformed lookalikes. `reduce-json` also restores the artifact trust boundary: piped documents can tune only inline compaction budgets and can no longer enable raw persistence or select artifact paths.
