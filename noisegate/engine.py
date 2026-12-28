@@ -1367,15 +1367,16 @@ def _apply_reducer(
             first_priority_patterns=field_patterns,
             exit_code=exit_code,
         )
-    if (
-        command_class == "generic"
-        and exit_code != 0
-        and _first_pattern_match(text, CRITICAL_PATTERNS)
-    ):
+    critical_patterns = EXIT_ZERO_FAILURE_PATTERNS if exit_code == 0 else CRITICAL_PATTERNS
+    if command_class == "generic" and _first_pattern_match(text, critical_patterns):
+        if exit_code == 0 and not lcm_patterns:
+            excerpt = _exit_zero_failure_excerpt(text, options)
+            if excerpt is not None:
+                return "generic_critical", excerpt
         return "generic_critical", _important_lines(
             text,
             options,
-            CRITICAL_PATTERNS + lcm_patterns,
+            critical_patterns + lcm_patterns,
             exit_code=exit_code,
         )
     if lcm_patterns:
@@ -1523,6 +1524,33 @@ LOG_STREAM_PATTERNS = (
     ),
 )
 
+# Exit code 0 is not proof of success: scripts can swallow failures and pipelines
+# report only their last command. Success output is also full of error-like names
+# and zero counters, so this set is deliberately stricter than CRITICAL_PATTERNS.
+EXIT_ZERO_FAILURE_PATTERNS = (
+    *(
+        re.compile(pattern, re.MULTILINE)
+        for pattern in (
+            r"\b(?:ERROR|FATAL|CRITICAL|FAILED)\b(?![ \t]*[:=]?[ \t]*0\b)",
+            r"^[ \t]*--- FAIL:|^FAIL[ \t]",
+        )
+    ),
+    *(
+        re.compile(pattern, re.IGNORECASE | re.MULTILINE)
+        for pattern in (
+            r"traceback \(most recent call last\)",
+            r"\b[a-z_]+(?:error|exception)\b(?=:[ \t]*[^\s\d]|$)",
+            r"\bunhandled[ \t]+exception\b|\bexception[ \t]+was[ \t]+never[ \t]+retrieved\b",
+            r"(?:^|:)[ \t]*(?:fatal[ \t]+)?error(?:\[\w+\]|[ \t]+[a-z]+\d+)?:(?![ \t]*0\b)",
+            r"^[ \t]*(?:fatal|panic):",
+            r"^\S{0,64}make(?:\[\d+\])?: \*\*\* .*\berror[ \t]+\d+",
+            r"\bfailed to\b",
+            r"\bsegmentation fault\b|\bno space left on device\b",
+            r"\bpermission denied\b|\bcommand not found\b",
+        )
+    ),
+)
+
 HIGH_SIGNAL_PATTERNS = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
@@ -1665,6 +1693,36 @@ REDUCER_ANCHOR_PATTERNS_BY_COMMAND_CLASS = {
     "log_stream": LOG_STREAM_PATTERNS,
     "git_status": GIT_STATUS_PATTERNS,
 }
+
+
+def _exit_zero_failure_excerpt(text: str, options: NoisegateOptions) -> str | None:
+    """Keep failure lines and the final lines, which explain an exit code of 0.
+
+    Return None when nothing fits or when existing omission notices need the
+    recovery-aware path in _important_lines.
+    """
+    lines = text.splitlines()
+    if any(OMISSION_NOTICE_PATTERN.fullmatch(line) for line in lines):
+        return None
+    failures = sorted(
+        _matching_indices(lines, list(range(len(lines))), EXIT_ZERO_FAILURE_PATTERNS),
+        key=lambda index: _failure_detail_sort_key(lines[index], index),
+    )
+    for divisor in (1, 2, 4, 8, 16):
+        head_count = max(1, options.head_lines // divisor)
+        tail_count = max(1, options.tail_lines // divisor)
+        selected = failures[: max(1, options.max_important_lines // divisor)]
+        for context in range(max(0, options.important_context_lines), -1, -1):
+            keep = set(range(min(head_count, len(lines))))
+            keep.update(range(max(0, len(lines) - tail_count), len(lines)))
+            for index in selected:
+                keep.update(range(max(0, index - context), min(len(lines), index + context + 1)))
+            if len(keep) >= len(lines):
+                continue
+            candidate = _lines_with_markers(lines, sorted(keep))
+            if _fits_budget(candidate, options):
+                return candidate
+    return None
 
 
 def _important_lines(

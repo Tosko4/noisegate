@@ -9,6 +9,7 @@ Noisegate exists to improve agent context value, not to make output shorter at a
 - [ ] The compacted output makes the next agent turn more useful, not merely smaller.
 - [ ] Important failure lines, tracebacks, resolver conflicts, denied/not-found messages, and exit codes stay visible.
 - [ ] Generic head/tail fallback is used only when no safer reducer applies.
+- [ ] Exit code 0 is not treated as proof of success: explicit failure lines in generic output stay visible next to the final lines, while zero counters and error-like names do not count as failures.
 
 ### 2. Exact context stays exact
 

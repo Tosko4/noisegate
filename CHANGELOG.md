@@ -4,6 +4,13 @@ All notable changes to Noisegate are documented here. Release notes are generate
 
 ## [Unreleased]
 
+Noisegate 0.3.5 stops two ways of quietly losing information. A script that swallows an error and still exits with 0 no longer has that error cut out of the middle of its output, so an agent can see that something went wrong. `noisegate wrap` also stops corrupting accented letters, currency signs, and emoji that happen to fall on a pipe-read boundary.
+
+### Fixed
+
+- Keep explicit failure lines, such as tracebacks, `error:` lines, `ERROR`/`FATAL` log levels, and `Permission denied`, when a generic command such as `./nightly.sh`, `make build`, or `terraform apply` exits with 0. The final lines stay visible too. Success counters such as `0 failed` and names such as `error_handler.c` do not trigger it, and output for other exit codes is unchanged.
+- Preserve UTF-8 characters split across pipe reads in `noisegate wrap`, while keeping byte-based capture limits and replacement of malformed input.
+
 ## [0.3.4] - 2026-12-18
 
 Noisegate 0.3.4 is a focused performance fix for agent-written shell scripts. Classifying a command used to take exponential time in the number of unquoted pipes, so a multi-line script with ten or more piped lines could stall the Hermes hook for tens of seconds. Hermes abandons the hook after its timeout, but the worker thread kept burning CPU and slowed every later tool call. Classification now reuses results for repeated pipeline prefixes; the outcome of every classification stays exactly the same.
