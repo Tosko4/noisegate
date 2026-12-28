@@ -224,7 +224,7 @@ noisegate artifacts stats --artifact-dir /tmp/noisegate-artifacts
 noisegate artifacts verify --artifact-dir /tmp/noisegate-artifacts
 ```
 
-`wrap` runs a command without a shell, captures stdout and stderr in arrival order, writes the compacted result to stdout, and exits with the wrapped command's exit code. It captures up to 4 MiB of combined output by default; use `--max-capture-bytes <n>` to change that.
+`wrap` runs a command without a shell, captures stdout and stderr in arrival order, writes the compacted result to stdout, and exits with the wrapped command's exit code. It captures up to 4 MiB of combined output by default; use `--max-capture-bytes <n>` to change that. Captured text is decoded as a UTF-8 stream, with malformed or incomplete byte sequences replaced by the Unicode replacement character; the capture limit is measured in bytes.
 
 If capture is truncated, Noisegate adds this marker:
 

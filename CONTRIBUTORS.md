@@ -6,3 +6,4 @@ Noisegate keeps this list intentionally small and human-readable. CI checks git 
 - Tosko4
 - ether-btc
 - axiom-agent-ai
+- Jack Bowra
