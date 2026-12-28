@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import os
 import selectors
 import shlex
@@ -7,7 +8,7 @@ import signal
 import subprocess  # nosec B404
 import time
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import IO, Any
 
 from .engine import JsonValue, NoisegateOptions, reduce_text
@@ -41,29 +42,32 @@ class _CapturedStream:
     bytes_seen: int = 0
     truncated: bool = False
 
+    _decoder: codecs.IncrementalDecoder = field(
+        default_factory=lambda: codecs.getincrementaldecoder("utf-8")(errors="replace"),
+        init=False,
+        repr=False,
+    )
+
     def append(self, chunk: bytes) -> str:
         if self.truncated:
             return ""
-        if self.max_bytes <= 0:
-            self.text = CAPTURE_TRUNCATED_SUFFIX
-            self.truncated = True
-            return CAPTURE_TRUNCATED_SUFFIX
 
-        remaining = self.max_bytes - self.bytes_seen
-        if remaining <= 0:
-            self.text += CAPTURE_TRUNCATED_SUFFIX
-            self.truncated = True
-            return CAPTURE_TRUNCATED_SUFFIX
-        if len(chunk) <= remaining:
-            fragment = chunk.decode("utf-8", errors="replace")
-            self.text += fragment
-            self.bytes_seen += len(chunk)
-            return fragment
-
-        fragment = chunk[:remaining].decode("utf-8", errors="replace") + CAPTURE_TRUNCATED_SUFFIX
+        # A pipe read may end in the middle of a UTF-8 character.
+        remaining = max(0, self.max_bytes - self.bytes_seen)
+        accepted = chunk[:remaining]
+        self.bytes_seen += len(accepted)
+        self.truncated = len(accepted) < len(chunk)
+        fragment = self._decoder.decode(accepted, final=self.truncated)
+        if self.truncated:
+            fragment += CAPTURE_TRUNCATED_SUFFIX
         self.text += fragment
-        self.bytes_seen = self.max_bytes
-        self.truncated = True
+        return fragment
+
+    def finish(self) -> str:
+        if self.truncated:
+            return ""
+        fragment = self._decoder.decode(b"", final=True)
+        self.text += fragment
         return fragment
 
 
@@ -264,6 +268,10 @@ def _drain_process_pipes(
                     combined_parts.append(fragment)
         if exit_code is None:
             exit_code = process.wait()
+        for captured in captures.values():
+            fragment = captured.finish()
+            if fragment:
+                combined_parts.append(fragment)
         return exit_code
     finally:
         for fd in list(streams):
