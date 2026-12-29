@@ -9,6 +9,7 @@ Noisegate 0.3.5 stops two ways of quietly losing information. A script that swal
 ### Fixed
 
 - Keep explicit failure lines, such as tracebacks, `error:` lines, `ERROR`/`FATAL` log levels, and `Permission denied`, when a generic command such as `./nightly.sh`, `make build`, or `terraform apply` exits with 0. The final lines stay visible too. Success counters such as `0 failed` and names such as `error_handler.c` do not trigger it, and output for other exit codes is unchanged.
+- Rank failure lines in linear time when an `error:` line is padded with a long run of whitespace.
 - Preserve UTF-8 characters split across pipe reads in `noisegate wrap`, while keeping byte-based capture limits and replacement of malformed input.
 
 ## [0.3.4] - 2026-12-18

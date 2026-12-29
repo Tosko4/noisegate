@@ -1531,7 +1531,11 @@ EXIT_ZERO_FAILURE_PATTERNS = (
     *(
         re.compile(pattern, re.MULTILINE)
         for pattern in (
-            r"\b(?:ERROR|FATAL|CRITICAL|FAILED)\b(?![ \t]*[:=]?[ \t]*0\b)",
+            # Skip counters: "FAILED: 0", and "0 FAILED" at the end of a clause.
+            r"(?<!\b0 )\b(?:ERROR|FATAL|CRITICAL|FAILED)\b(?![ \t]*(?:[:=][ \t]*)?0\b)",
+            r"(?<=\b0 )(?:ERROR|FATAL|CRITICAL|FAILED)\b(?![ \t]*(?:$|[,;.|)\]]))",
+            # Class-style names may carry any message, unlike metrics ("val_error: 0.1").
+            r"\b[A-Z][A-Za-z_]*(?:Error|Exception)(?=:|$)",
             r"^[ \t]*--- FAIL:|^FAIL[ \t]",
         )
     ),
@@ -1541,7 +1545,8 @@ EXIT_ZERO_FAILURE_PATTERNS = (
             r"traceback \(most recent call last\)",
             r"\b[a-z_]+(?:error|exception)\b(?=:[ \t]*[^\s\d]|$)",
             r"\bunhandled[ \t]+exception\b|\bexception[ \t]+was[ \t]+never[ \t]+retrieved\b",
-            r"(?:^|:)[ \t]*(?:fatal[ \t]+)?error(?:\[\w+\]|[ \t]+[a-z]+\d+)?:(?![ \t]*0\b)",
+            r"(?:^|[:\u2502|])[ \t]*(?:fatal[ \t]+)?error"
+            r"(?:\[\w+\]|[ \t]+[a-z]+\d+)?:(?![ \t]*0\b)",
             r"^[ \t]*(?:fatal|panic):",
             r"^\S{0,64}make(?:\[\d+\])?: \*\*\* .*\berror[ \t]+\d+",
             r"\bfailed to\b",
@@ -1708,7 +1713,21 @@ def _exit_zero_failure_excerpt(text: str, options: NoisegateOptions) -> str | No
         _matching_indices(lines, list(range(len(lines))), EXIT_ZERO_FAILURE_PATTERNS),
         key=lambda index: _failure_detail_sort_key(lines[index], index),
     )
-    for divisor in (1, 2, 4, 8, 16):
+    source = lines
+    for divisor, clip in (
+        (1, False),
+        (2, False),
+        (4, False),
+        (8, False),
+        (16, False),
+        (4, True),
+        (8, True),
+        (16, True),
+    ):
+        if clip and source is lines:
+            # An overlong line must not push out the final lines.
+            clip_options = replace(options, max_chars=max(1, options.max_chars // 4))
+            source = [_char_head_tail(line, clip_options) or line for line in lines]
         head_count = max(1, options.head_lines // divisor)
         tail_count = max(1, options.tail_lines // divisor)
         selected = failures[: max(1, options.max_important_lines // divisor)]
@@ -1719,7 +1738,7 @@ def _exit_zero_failure_excerpt(text: str, options: NoisegateOptions) -> str | No
                 keep.update(range(max(0, index - context), min(len(lines), index + context + 1)))
             if len(keep) >= len(lines):
                 continue
-            candidate = _lines_with_markers(lines, sorted(keep))
+            candidate = _lines_with_markers(source, sorted(keep))
             if _fits_budget(candidate, options):
                 return candidate
     return None
@@ -2215,7 +2234,7 @@ def _failure_detail_rank(line: str) -> int:
     """Prefer diagnostic detail over progress/status lines when budgets are tight."""
     if re.search(r"resolutionimpossible|because .*conflicts? with", line, re.IGNORECASE):
         return 0
-    if re.search(r"^\s*error:\s+.*\b(?:generic|transient|noise)\b", line, re.IGNORECASE):
+    if re.search(r"^\s*error:\s.*\b(?:generic|transient|noise)\b", line, re.IGNORECASE):
         return 6
     if re.fullmatch(r"\s*unhandled\s+exception\s*", line, re.IGNORECASE):
         return 2

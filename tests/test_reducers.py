@@ -4521,6 +4521,11 @@ def _exit_zero_log(evidence: list[str], *, count: int = 1_500) -> str:
         "cp: cannot open '/data/x': Permission denied",
         "./nightly.sh: line 7: pg_dump: command not found",
         "failed to upload snapshot 7",
+        "requests.exceptions.HTTPError: 404 Client Error: Not Found for url: https://x.test",
+        "KeyError: 0",
+        "\u2502 Error: creating S3 Bucket (x): BucketAlreadyExists",
+        "worker 0 ERROR disk is read-only",
+        "suite api: 12 PASSED, 10 FAILED",
     ),
 )
 def test_generic_exit_zero_keeps_failure_evidence_in_the_middle(
@@ -4547,6 +4552,9 @@ def test_generic_exit_zero_keeps_failure_evidence_in_the_middle(
         "Tests: 212 passed, 0 failed, 0 errors",
         "FAILED: 0",
         "ERROR: 0",
+        "suite api: 12 PASSED, 0 FAILED",
+        "0 ERROR, 0 FAILED, 3 OK",
+        "epoch 3 val_error: 0.12",
         "errors=0 failed=0 retried=3",
         "No errors found",
         "Compiling error_handler.c",
@@ -4594,8 +4602,11 @@ def test_generic_exit_zero_with_many_failures_keeps_first_failure_and_final_summ
 
 
 def test_exit_zero_failure_patterns_stay_linear_on_repetitive_lines() -> None:
+    keywords = ("", "ERROR", "FAILED:", "error:", "xerror:", "make: ***", "\u2502 Error")
+
     def elapsed(repeat: int) -> float:
         lines = [fragment * repeat for fragment in ("*** a ", "x", "make: *** ", "a: error ")]
+        lines += [f"{keyword}{blank * repeat}x" for keyword in keywords for blank in " \t"]
         best = float("inf")
         for _ in range(3):
             started = time.perf_counter()
@@ -4607,3 +4618,20 @@ def test_exit_zero_failure_patterns_stay_linear_on_repetitive_lines() -> None:
 
     # Eight times the input: linear is about 8x, quadratic about 64x.
     assert elapsed(16_000) < 30 * max(elapsed(2_000), 0.0005)
+
+
+@pytest.mark.parametrize("length", (3_000, 5_000, 50_000))
+def test_exit_zero_with_overlong_failure_line_keeps_failure_start_and_final_line(
+    length: int,
+) -> None:
+    result = reduce_text(
+        _exit_zero_log(["ERROR upload rejected " + "x" * length]),
+        command="./nightly.sh",
+        tool_name="terminal",
+        exit_code=0,
+        options=NoisegateOptions(),
+    )
+
+    assert "ERROR upload rejected" in result.text
+    assert result.text.endswith("nightly run complete")
+    assert len(result.text) <= 4_000
