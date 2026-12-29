@@ -4,6 +4,8 @@ All notable changes to Noisegate are documented here. Release notes are generate
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-29
+
 Noisegate 0.3.5 stops two ways of quietly losing information. A script that swallows an error and still exits with 0 no longer has that error cut out of the middle of its output, so an agent can see that something went wrong. `noisegate wrap` also stops corrupting accented letters, currency signs, and emoji that happen to fall on a pipe-read boundary.
 
 ### Fixed
