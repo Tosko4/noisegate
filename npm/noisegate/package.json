@@ -1,6 +1,6 @@
 {
   "name": "noisegate-hermes",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Thin npm installer wrapper for the Noisegate Hermes Agent plugin and CLI.",
   "license": "MIT",
   "type": "module",
