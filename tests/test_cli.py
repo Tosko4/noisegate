@@ -3552,12 +3552,34 @@ def test_wrap_cli_raw_bypass_returns_captured_output_unchanged() -> None:
     assert proc.stdout == "usage: cmd\nflag\n"
 
 
+def _wrap_raw_bytes(script: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        [sys.executable, "-m", "noisegate", "wrap", "--raw", "--", sys.executable, "-c", script],
+        capture_output=True,
+        timeout=10,
+    )
+
+
+def test_wrap_cli_preserves_mixed_line_endings_and_exit_code() -> None:
+    script = (
+        "import sys\n"
+        "sys.stdout.buffer.write(b'first\\r\\n'); sys.stdout.flush()\n"
+        "sys.stderr.buffer.write(b'second\\n')\n"
+        "raise SystemExit(7)\n"
+    )
+    proc = _wrap_raw_bytes(script)
+
+    assert proc.returncode == 7, proc.stderr
+    assert proc.stdout == b"first\r\nsecond\n"
+    assert proc.stderr == b""
+
+
 def test_wrap_cli_preserves_utf8_across_pipe_reads() -> None:
     script = "import sys; sys.stdout.buffer.write(b'a' * 8191 + '€🙂z'.encode('utf-8'))"
-    proc = run_cli("wrap", "--raw", "--", sys.executable, "-c", script)
+    proc = _wrap_raw_bytes(script)
 
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout == "a" * 8191 + "€🙂z"
+    assert proc.stdout == b"a" * 8191 + "€🙂z".encode()
 
 
 def test_wrap_cli_full_is_raw_bypass_alias() -> None:

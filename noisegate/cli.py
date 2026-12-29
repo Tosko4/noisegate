@@ -296,7 +296,11 @@ def cmd_wrap(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         return 130
 
-    sys.stdout.write(result.text)
+    if os.name == "nt" and hasattr(sys.stdout, "buffer"):
+        # The wrapped program already chose its line endings.
+        sys.stdout.buffer.write(result.text.encode("utf-8"))
+    else:
+        sys.stdout.write(result.text)
     _maybe_print_metadata(args, _debug_metadata(result.metadata, result.stdout, result.text))
     return _normalize_process_exit_code(result.exit_code)
 
