@@ -174,11 +174,13 @@ PY
 
 ## Try it in 30 seconds
 
-Run the health check:
+Run the CLI health check from any shell with `uvx` available:
 
 ```bash
-noisegate doctor
+uvx --from noisegate-hermes noisegate doctor
 ```
+
+The Hermes installer puts `noisegate` in Hermes's Python environment. If `noisegate` is missing from your shell's `PATH`, prefix the examples below with `uvx --from noisegate-hermes`.
 
 Compact a noisy stream:
 
