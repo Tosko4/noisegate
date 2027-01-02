@@ -7,4 +7,5 @@ Noisegate keeps this list intentionally small and human-readable. CI checks git 
 - ether-btc
 - axiom-agent-ai
 - Jack Bowra
+- terminalchai
 - Mrspace39
