@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from typing import NoReturn
 
@@ -22,7 +23,7 @@ def test_wrapped_command_fails_open_when_reducer_raises(monkeypatch) -> None:
     )
 
     assert result.exit_code == 0
-    assert result.text == "raw output\n"
+    assert result.text == f"raw output{os.linesep}"
     assert result.metadata["mode"] == "fail_open"
 
 

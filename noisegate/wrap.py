@@ -159,6 +159,9 @@ def _capture_command(
     combined_parts: list[str] = []
     old_handlers = _install_interrupt_handlers(process)
     try:
+        if os.name == "nt":
+            exit_code = _drain_windows_pipe(process, stdout)
+            return stdout, stderr, stdout.text, exit_code
         exit_code = _drain_process_pipes(
             process,
             stdout=stdout,
@@ -213,6 +216,37 @@ def _terminate_wrapped_process(process: subprocess.Popen[bytes]) -> None:
             process.kill()
     with suppress(subprocess.TimeoutExpired):
         process.wait(timeout=PROCESS_TERMINATION_GRACE_SECONDS)
+
+
+def _drain_windows_pipe(process: subprocess.Popen[bytes], captured: _CapturedStream) -> int:
+    # Windows selectors accept sockets only. Check the merged pipe before
+    # reading so a descendant holding the write end cannot block us at EOF.
+    import _winapi
+    import msvcrt
+
+    assert process.stdout is not None
+    with process.stdout as stream:
+        fd = stream.fileno()
+        handle = msvcrt.get_osfhandle(fd)
+        deadline = None
+        while True:
+            if deadline is None and process.poll() is not None:
+                deadline = time.monotonic() + PIPE_DRAIN_GRACE_SECONDS
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+            try:
+                available, _ = _winapi.PeekNamedPipe(handle, 0)
+            except BrokenPipeError:
+                break
+            if not available:
+                time.sleep(0.01)
+                continue
+            chunk = os.read(fd, min(8192, available))
+            if not chunk:
+                break
+            captured.append(chunk)
+    captured.finish()
+    return process.wait()
 
 
 def _drain_process_pipes(
